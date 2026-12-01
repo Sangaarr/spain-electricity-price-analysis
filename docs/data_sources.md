@@ -2,7 +2,7 @@
  
 Evaluación de las fuentes con el criterio **ROCCC** del certificado Google Data Analytics (Reliable, Original, Comprehensive, Current, Cited).
  
-_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026)_
+_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026; trampas de la descarga de OMIE añadidas el 01/12/2026)_
  
 ## Fuentes
  
@@ -10,7 +10,7 @@ _Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026)_
 |---|---|---|
 | REData (Red Eléctrica) | Datos diarios y comprobaciones (no sirve datos horarios) | API REST pública, sin token (`apidatos.ree.es`) |
 | ESIOS (Red Eléctrica) | Demanda y generación por tecnología **horarias** (fuente principal) | API REST con token personal (`api.esios.ree.es`) |
-| OMIE | Precio del mercado diario (fuente principal) | Ficheros diarios descargables (omie.es) |
+| OMIE | Precio del mercado diario (fuente principal) | Ficheros diarios descargables (omie.es); 2022 en un zip anual |
 | MIBGAS | Índice diario del precio del gas (€/MWh) | Ficheros anuales descargables (mibgas.es) |
  
 El precio de mercado que también publica REData se usará como **fuente secundaria** para hacer una validación cruzada con OMIE.
@@ -57,7 +57,7 @@ El precio de mercado que también publica REData se usará como **fuente secunda
 Revisado a mano el 24/11/2026 con los ficheros del 01/01/2024 y de noviembre de 2025.
  
 - **Ubicación:** acceso a ficheros de omie.es → Mercado Diario → 1. Precios → "Precios horarios del mercado diario en España" (`marginalpdbc`).
-- **Nombre del fichero:** `marginalpdbc_AAAAMMDD.1`, un fichero por día. El `.1` parece un número de versión (pendiente de confirmar).
+- **Nombre del fichero:** `marginalpdbc_AAAAMMDD.V`, un fichero por día. La extensión `V` es el **número de versión** (confirmado el 01/12/2026): ver "Trampas de la descarga".
 - **Mercado day-ahead:** el fichero de un día se publica el día anterior.
 - **Formato:** texto plano, separador `;`, decimales con punto y cada línea termina en `;` (al leerlo con pandas aparece una columna vacía extra).
 - **Cabecera y pie:** la primera línea (`MARGINALPDBC;`) y la última (`*`) no son datos y hay que saltarlas.
@@ -69,6 +69,13 @@ Revisado a mano el 24/11/2026 con los ficheros del 01/01/2024 y de noviembre de 
 | Cambio de hora de marzo (último domingo) | 23 | 92 |
 | Cambio de hora de octubre (último domingo) | 25 | 100 |
  
+### Trampas de la descarga (descarga automática del 01/12/2026, `src/download_omie.py`)
+- **Versiones:** cuando OMIE corrige un día, publica una versión nueva (`.2`, `.3`...) y **la anterior deja de estar disponible** (la URL del `.1` devuelve `404`). En 2023-2025 hay tres casos: 28/05/2023 (`.2`), 30/10/2025 (`.3`) y 27/11/2025 (`.2`). El script prueba las versiones de la 1 a la 5 y guarda la primera que existe, con su nombre original. No se fija ninguna versión a mano (*hardcoding*), para que el script siga funcionando si OMIE corrige otros días.
+- **Años antiguos en zip:** 2022 ya no está en ficheros diarios sueltos (la URL diaria devuelve `404`), sino en un fichero anual, `marginalpdbc_2022.zip`, con 365 ficheros que siguen el mismo patrón de nombre (`marginalpdbc_2022MMDD.1`). El script descarga el zip y lo extrae en `data/raw/`. 2023 sigue en ficheros diarios.
+- **Idempotencia:** antes de descargar, el script comprueba si ya existe un fichero de ese día con **cualquier versión** (`glob`, `marginalpdbc_AAAAMMDD.*`), y el zip solo se descarga si no existe. Volver a ejecutarlo solo reintenta lo que falta.
+- **Control de errores:** solo se guarda la respuesta si el código es `200`. Si no, se avisa con la fecha y el código, en lugar de guardar una página de error como si fueran datos (*silent error*).
+- **Rate limiting:** pausa de 0,5 s entre peticiones, para no saturar el servidor ni arriesgarse a un bloqueo (`429`/`403`). La descarga completa tarda unos 20-30 minutos.
+- **Resultado:** 1.461 ficheros diarios (2022-2025), sin huecos.
 ## Formato de los ficheros de MIBGAS (precio del gas)
 Revisado a mano el fichero de 2024 (descargado el 25/11/2026).
  
@@ -123,6 +130,7 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 - **REData no sirve datos horarios (comprobado el 24/11/2026):** `demanda/evolucion` y `generacion/estructura-generacion` devuelven error 400 ("Los datos solicitados no están disponibles") con `time_trunc=hour`, también con el filtro peninsular (`geo_ids=8741`). Con `time_trunc=day` funcionan. **Decisión:** usar ESIOS (token recibido el 25/11/2026) como fuente de demanda y generación horarias; REData queda para datos diarios y comprobaciones.
 - **Datos provisionales (REData y ESIOS):** anotar la fecha de descarga y volver a descargar los meses recientes antes del análisis final.
 - **Cambio a 15 minutos (OMIE, desde 01/10/2025):** agregar a horas con la media de los cuatro cuartos y comprobar que cada hora tiene exactamente cuatro valores.
+- **Versiones corregidas de OMIE:** los datos de un día pueden corregirse después de publicarse. La descarga guarda la última versión disponible en la fecha de descarga (01/12/2026).
 - **Precio del gas diario (MIBGAS):** repetir el valor del día en sus 24 horas. No recoge variaciones dentro del día.
 - **Mecanismo ibérico de tope al gas (mediados de 2022 – finales de 2023):** altera la relación entre el precio del gas y el de la luz en ese periodo; se tendrá en cuenta al interpretar los resultados.
 ## Pendiente
