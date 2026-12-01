@@ -2,24 +2,44 @@ import requests
 import pandas as pd
 import time 
 import os     
+import zipfile
 
-dates = pd.date_range(start="2024-01-01", end= "2024-01-10", freq="D")
+dates = pd.date_range(start="2023-01-01", end= "2025-12-31", freq="D")
 
 for day in dates:
     date = day.strftime("%Y%m%d")
     path = f"data/raw/marginalpdbc_{date}.1"
     
     if os.path.exists(path):
-        print(f"skipped: {path}")
+       pass # print(f"skipped: {path}")    
     else:
-    
-        url = f"https://www.omie.es/es/file-download?parents=marginalpdbc&filename=marginalpdbc_{date}.1"
-        response = requests.get(url)
-        if response.status_code == 200:
-            with open(path, "wb") as f:
-                f.write(response.content)
-            print(f"Saved: {path}")
-        else:     
-            print(f"Failed: {date} (status {response.status_code})")
-        time.sleep(1)
+        for version in range(1, 6):
+            filename = f"marginalpdbc_{date}.{version}"
+            url = f"https://www.omie.es/es/file-download?parents=marginalpdbc&filename={filename}"
+            response = requests.get(url)
+            time.sleep(0.5)
+            if response.status_code == 200:
+                version_path = f"data/raw/{filename}"
+                with open(version_path, "wb") as f:
+                    f.write(response.content)
+                print(f"Saved: {version_path}")
+                break
+        else:
+            print(f"Failed: {date} (no version 1-5 found)")
+        
+        
+year = "2022"
+zip_url = f"https://www.omie.es/es/file-download?parents=marginalpdbc&filename=marginalpdbc_{year}.zip"
+zip_path = f"data/raw/marginalpdbc_{year}.zip"
 
+zip_response = requests.get(zip_url)
+if zip_response.status_code == 200:
+    with open(zip_path, "wb") as f:
+        f.write(zip_response.content)
+    print(f"Saved: {zip_path}")
+else:
+    print(f"Failed: {year} zip (Status {zip_response.status_code})")
+    
+names = zipfile.ZipFile(zip_path).namelist()
+print(len(names))
+print(names[:3])
