@@ -17,7 +17,8 @@ headers = {
 
 
 indicators = [1293, 551, 1295, 1294, 552]
-months = pd.date_range("2022-01-01", "2022-03-01", freq="MS")
+months = pd.date_range("2022-01-01", "2025-12-01", freq="MS")
+
 
 for indicator in indicators:
     for month in months:
@@ -33,9 +34,11 @@ for indicator in indicators:
 
 
         url = f"https://api.esios.ree.es/indicators/{indicator}?start_date={start}&end_date={end}"
-
-        response = requests.get(url, headers=headers)
-
+        try: 
+            response = requests.get(url, headers=headers, timeout=30)
+        except requests.exceptions.RequestException as e:
+            print(f"Connection error: {path} {e}")
+            continue 
         if response.status_code == 200:
 
             with open(path, "wb") as f:
