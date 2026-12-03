@@ -2,7 +2,7 @@
  
 Evaluación de las fuentes con el criterio **ROCCC** del certificado Google Data Analytics (Reliable, Original, Comprehensive, Current, Cited).
  
-_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026; trampas de la descarga de OMIE añadidas el 01/12/2026; descarga de MIBGAS y decisión sobre el precio del gas actualizadas el 02/12/2026)_
+_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026; trampas de la descarga de OMIE añadidas el 01/12/2026; descarga de MIBGAS y decisión sobre el precio del gas actualizadas el 02/12/2026; granularidad histórica de ESIOS añadida el 03/12/2026)_
  
 ## Fuentes
  
@@ -53,7 +53,7 @@ El precio de mercado que también publica REData se usará como **fuente secunda
 |---|---|---|
 | Reliable | Parcial | Los datos recientes son provisionales (se ve en `values_updated_at`) y se consolidan después. |
 | Original | Sí | Es el sistema de información del operador del sistema (REE), que mide la demanda y la generación. |
-| Comprehensive | Sí | Datos cada 5 minutos, peninsulares, por tecnología. Falta comprobar en la descarga que cubre 2022-2025 sin huecos. |
+| Comprehensive | Sí | Datos cada 5 minutos (cada 10 minutos en los datos antiguos, ver "Granularidad"), peninsulares, por tecnología. Falta comprobar en la descarga que cubre 2022-2025 sin huecos. |
 | Current | Sí | Publica los datos casi en tiempo real. |
 | Cited | Sí | Es la plataforma oficial de REE; fuente de referencia del sector. |
  
@@ -142,7 +142,7 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
  
 - **Acceso:** API REST. El token va en la cabecera `x-api-key` y se guarda en `.env` (ignorado por Git); en el repo solo está `.env.example`.
 - **Catálogo:** `/indicators` lista más de 2.000 indicadores sin unidad ni granularidad. Esos datos se consultan en la ficha de cada uno (`/indicators/{id}?values=false`).
-- **Indicadores elegidos** (todos reales, peninsulares, en MW y cada 5 minutos):
+- **Indicadores elegidos** (todos reales, peninsulares, en MW y cada 5 minutos según la ficha actual; ver "Granularidad"):
 | ID | Serie |
 |---|---|
 | 1293 | Demanda real peninsular |
@@ -151,8 +151,11 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 | 1294 | Generación real solar térmica |
 | 552 | Generación real solar total (solo para validar: 1294 + 1295 ≈ 552) |
  
-- **Unidad:** MW (**potencia**, no energía). Para pasar a horario se hace la **media** de los 12 valores de cada hora, no la suma: la potencia media de una hora en MW equivale a los MWh de esa hora.
-- **Granularidad:** 5 minutos → 288 valores en un día normal (en los cambios de hora, previsiblemente 276 y 300: pendiente de comprobar).
+- **Unidad:** MW (**potencia**, no energía). Para pasar a horario se hace la **media** de los valores de cada hora (12 con datos cada 5 minutos, 6 con datos cada 10), no la suma: la potencia media de una hora en MW equivale a los MWh de esa hora.
+- **Granularidad:** 5 minutos según la ficha actual → 288 valores en un día normal (en los cambios de hora, previsiblemente 276 y 300: pendiente de comprobar).
+  - ⚠️ **La granularidad cambia con el tiempo (comprobado el 03/12/2026, `src/download_esios.py`):** la 1293 de enero de 2022 trae **4.464 valores** (144 al día), **uno cada 10 minutos** (00:00, 00:10, 00:20...), no cada 5 como dice la ficha. La ficha (*metadata*) describe la serie actual, no su historia. Se detectó porque la predicción (31 × 288 = 8.928) no coincidía con el resultado.
+  - **Consecuencias:** la descarga guarda los datos tal cual (raw). En la limpieza, la media horaria sigue siendo correcta (6 o 12 valores por hora); con la suma, las horas antiguas saldrían a la mitad (*silent error*). La validación del recuento esperado por día debe tener en cuenta la granularidad de cada periodo.
+  - **Pendiente:** averiguar cuándo cambia de 10 a 5 minutos y si los indicadores de generación (551, 1295, 1294, 552) siguen el mismo patrón.
 - **Marca de tiempo:** indica el **inicio** del intervalo (el primer valor del día es 00:00 y el último, 23:55).
 - **Zona horaria:** si no se indica, ESIOS interpreta `start_date` y `end_date` como **hora de Madrid**. Cada valor trae `datetime` (local, con offset `+01:00` / `+02:00`) y `datetime_utc`. Indicar siempre la zona de forma explícita.
 ### Decisiones
