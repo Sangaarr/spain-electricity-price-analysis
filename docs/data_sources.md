@@ -2,7 +2,7 @@
  
 Evaluación de las fuentes con el criterio **ROCCC** del certificado Google Data Analytics (Reliable, Original, Comprehensive, Current, Cited).
  
-_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026; trampas de la descarga de OMIE añadidas el 01/12/2026; descarga de MIBGAS y decisión sobre el precio del gas actualizadas el 02/12/2026; granularidad histórica de ESIOS añadida el 03/12/2026)_
+_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026; trampas de la descarga de OMIE añadidas el 01/12/2026; descarga de MIBGAS y decisión sobre el precio del gas actualizadas el 02/12/2026; granularidad histórica de ESIOS añadida el 03/12/2026; descarga de ESIOS documentada el 04/12/2026)_
  
 ## Fuentes
  
@@ -53,7 +53,7 @@ El precio de mercado que también publica REData se usará como **fuente secunda
 |---|---|---|
 | Reliable | Parcial | Los datos recientes son provisionales (se ve en `values_updated_at`) y se consolidan después. |
 | Original | Sí | Es el sistema de información del operador del sistema (REE), que mide la demanda y la generación. |
-| Comprehensive | Sí | Datos cada 5 minutos (cada 10 minutos en los datos antiguos, ver "Granularidad"), peninsulares, por tecnología. Falta comprobar en la descarga que cubre 2022-2025 sin huecos. |
+| Comprehensive | Sí | Datos cada 5 minutos (cada 10 minutos en los datos antiguos, ver "Granularidad"), peninsulares, por tecnología. Descargados los 48 meses de 2022-2025 para los 5 indicadores; falta comprobar en la limpieza que no hay huecos dentro de cada mes. |
 | Current | Sí | Publica los datos casi en tiempo real. |
 | Cited | Sí | Es la plataforma oficial de REE; fuente de referencia del sector. |
  
@@ -66,8 +66,9 @@ Revisado a mano el 24/11/2026 con los ficheros del 01/01/2024 y de noviembre de 
 - **Mercado day-ahead:** el fichero de un día se publica el día anterior.
 - **Formato:** texto plano, separador `;`, decimales con punto y cada línea termina en `;` (al leerlo con pandas aparece una columna vacía extra).
 - **Cabecera y pie:** la primera línea (`MARGINALPDBC;`) y la última (`*`) no son datos y hay que saltarlas.
-- **Columnas:** año; mes; día; periodo; precio; precio. Las dos columnas de precio son las de Portugal y España. Coinciden salvo cuando hay separación de mercados (*market splitting*).
+- **Columnas:** año; mes; día; periodo; precio; precio. Las dos columnas de precio son las de Portugal y España, **en ese orden** (primero Portugal), validado el 26/11/2026 contra el gráfico de la web de OMIE. Coinciden salvo cuando hay separación de mercados (*market splitting*).
 - **Periodos por día (validación con recuento esperado):**
+ 
 | Tipo de día | Hasta el 30/09/2025 (horario) | Desde el 01/10/2025 (15 minutos) |
 |---|---|---|
 | Normal | 24 | 96 |
@@ -82,6 +83,7 @@ Revisado a mano el 24/11/2026 con los ficheros del 01/01/2024 y de noviembre de 
 - **Control de errores:** solo se guarda la respuesta si el código es `200`. Si no, se avisa con la fecha y el código, en lugar de guardar una página de error como si fueran datos (*silent error*).
 - **Rate limiting:** pausa de 0,5 s entre peticiones, para no saturar el servidor ni arriesgarse a un bloqueo (`429`/`403`). La descarga completa tarda unos 20-30 minutos.
 - **Resultado:** 1.461 ficheros diarios (2022-2025), sin huecos.
+ 
 ## Formato de los ficheros de MIBGAS (precio del gas)
  
 Revisado a mano el fichero de 2024 (25/11/2026) y comparados los cuatro años con código el 02/12/2026 (`notebooks/04_explore_mibgas.ipynb`).
@@ -92,23 +94,29 @@ Revisado a mano el fichero de 2024 (25/11/2026) y comparados los cuatro años co
 - **Formato elegido:** Excel (.xlsx) en lugar de CSV: contiene todas las hojas (incluida `Definitions`, el diccionario de datos) y es el formato más completo y original para los datos en bruto.
 - **Número de hojas por año:** 2022: 10 · 2023: 11 · 2024: 12 · 2025: 12. La estructura cambia entre años (ver "Decisión sobre el precio del gas").
 - **Unidad:** €/MWh **de gas** (energía térmica). No se puede comparar directamente con el €/MWh eléctrico: con un rendimiento de ~50 %, una central de ciclo combinado necesita ~2 MWh de gas por MWh eléctrico (además del coste del CO₂).
+ 
 ### Descarga (02/12/2026, `src/download_mibgas.py`)
  
 - Bucle 2022-2025 con el mismo patrón que OMIE: comprobación de "ya descargado" (`os.path.exists`) **antes** de la petición (idempotente), guardado solo con `200`, aviso con el código de estado si falla y pausa entre peticiones.
 - Los cuatro años siguen el mismo patrón de URL (a diferencia de OMIE, no hay zip para los años antiguos).
 - **Resultado:** 4 ficheros (2022-2025).
+ 
 ### Decisión sobre el precio del gas (02/12/2026)
  
 **Serie elegida:** `Reference Price` del producto `GDAES_D+1`, hoja `Trading Data PVB&VTP`, filtrando `Area = ES` y `Place of delivery = PVB`. Se usa en los cuatro años (2022-2025).
  
 **Por qué:**
+ 
 - **Consistencia en el tiempo (*consistency over time*):** la columna `MIBGAS PVB Average Price Index Day-Ahead` (hoja `MIBGAS Indexes`) **no existe en el fichero de 2022**. El `GDAES_D+1` está en los cuatro años con la misma definición (*"average weighted price of all the Trades arranged in a Trading Session for a specific product"*, comprobada en la hoja `Definitions` de 2022 y de 2024). Usar una sola definición en todo el periodo evita un cambio de metodología (*methodology break*).
 - **Sin look-ahead bias:** el `GDAES_D+1` se negocia el día anterior a la entrega, así que refleja el precio del gas que conocían las centrales al ofertar en la subasta de OMIE.
+ 
 **Descartado:**
+ 
 - **`MIBGAS-ES Index`** (en 2022, hoja `Indices`, columna `MIBGAS Index` con `Area = ES`): incluye todos los productos con entrega ese gas day, también el intradiario `GWDES`, negociado el propio día de entrega, después de la subasta de OMIE → **look-ahead bias** (y **data leakage** en el modelo de la versión 2).
 - **`PGN Price`:** precio del mecanismo ibérico de tope al gas; solo existe mientras estuvo activo (2022-2023), no cubre todo el periodo.
 - **Mezclar el índice day-ahead (2023-2025) con el `GDAES_D+1` (2022):** serían dos definiciones distintas en una misma serie.
 - **`MIBGAS PVB Average Price Index Day-Ahead`** (elegida el 25/11/2026): sustituida por esta decisión al descubrir que no existe en 2022. Se mantiene solo para la validación cruzada (ver "Pendiente").
+ 
 **Clave de unión:** `First Day Delivery` (día de entrega), **no** `Trading day` (día de negociación). Una fila de `GDAES_D+1` negociada el 30/12/2022 se entrega el 31/12/2022. Unir por `Trading day` desplazaría toda la serie del gas un día sin dar ningún error. `Product` y `Area` no son claves de unión: son filtros.
  
 **Cambios de estructura entre años (*schema drift*) en la hoja `Trading Data PVB&VTP`:**
@@ -124,6 +132,7 @@ Revisado a mano el fichero de 2024 (25/11/2026) y comparados los cuatro años co
 - Los nombres de las columnas tienen **caracteres ocultos**: saltos de línea (`\n`) y espacios no separables (`\xa0`). → En la limpieza se renombran todas las columnas a *snake_case*; nunca se seleccionan escribiendo el nombre original a mano.
 - Columnas nuevas desde 2023: `Bid`, `Ask`, `Source` y `OTC Volume Registered`. `EOD Price` desaparece en 2024. No se usan.
 - La hoja `PGN_RD_10_2022` (tope ibérico) aparece en 2022 y 2023 y desaparece en 2024, en línea con el fin del mecanismo.
+ 
 ### Peculiaridades
  
 - Formato **largo** (*long format*): varias filas por día de negociación (una por producto y zona) → filtrar por `Product`, `Area` y `Place of delivery`.
@@ -131,11 +140,13 @@ Revisado a mano el fichero de 2024 (25/11/2026) y comparados los cuatro años co
 - Productos sin operaciones ese día (por ejemplo, los portugueses `GDAPT_D+1`) tienen el precio **vacío** (*missing value*).
 - MIBGAS negocia también en fin de semana (el 31/12/2022, sábado, hay operaciones). En la hoja de índices de 2024, el sábado y el domingo tenían el mismo precio (producto Weekend): falta comprobar cómo se refleja esto en el `GDAES_D+1`.
 - Dato **diario**: para unirlo con datos horarios, se repite el valor en todas las horas del día (forward-fill / broadcast).
+ 
 ### Limitaciones
  
 - Sin comprobar la hora de cierre de la sesión D+1 de MIBGAS. Si cierra después de las 12:00, el precio incluiría algunas operaciones posteriores a la subasta de OMIE.
 - Sin comprobar si el gas day va de 00:00 a 24:00 o de 06:00 a 06:00 (estándar europeo).
 - Que la definición de `Reference Price` sea igual en 2022 y 2024 hace muy probable que el cálculo también lo sea, pero no lo garantiza → validación numérica pendiente.
+ 
 ## Formato de los datos de ESIOS (demanda y generación)
  
 Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios_indicator_catalog.ipynb`.
@@ -143,6 +154,7 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 - **Acceso:** API REST. El token va en la cabecera `x-api-key` y se guarda en `.env` (ignorado por Git); en el repo solo está `.env.example`.
 - **Catálogo:** `/indicators` lista más de 2.000 indicadores sin unidad ni granularidad. Esos datos se consultan en la ficha de cada uno (`/indicators/{id}?values=false`).
 - **Indicadores elegidos** (todos reales, peninsulares, en MW y cada 5 minutos según la ficha actual; ver "Granularidad"):
+ 
 | ID | Serie |
 |---|---|
 | 1293 | Demanda real peninsular |
@@ -158,15 +170,34 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
   - **Pendiente:** averiguar cuándo cambia de 10 a 5 minutos y si los indicadores de generación (551, 1295, 1294, 552) siguen el mismo patrón.
 - **Marca de tiempo:** indica el **inicio** del intervalo (el primer valor del día es 00:00 y el último, 23:55).
 - **Zona horaria:** si no se indica, ESIOS interpreta `start_date` y `end_date` como **hora de Madrid**. Cada valor trae `datetime` (local, con offset `+01:00` / `+02:00`) y `datetime_utc`. Indicar siempre la zona de forma explícita.
+ 
+### Descarga (03/12/2026, `src/download_esios.py`)
+ 
+- **Tamaño de cada petición (*chunk size*):** 288 valores al día × 365 ≈ 105.000 valores por indicador y año (~2,1 millones en total). Pedir un año entero por petición la haría lenta y expuesta a un *timeout* (y si falla, se pierde todo); pedir un día por petición supondría miles de peticiones (*rate limiting*). **Decisión: una petición por indicador y mes** → 5 indicadores × 48 meses = 240 peticiones.
+- **Datos en bruto:** se descargan los valores tal cual (cada 5 o 10 minutos), sin pedir a ESIOS la agregación horaria. La agregación se hace en la limpieza, con la media, para controlar cómo se calcula.
+- **Un fichero JSON por indicador y mes** en `data/raw/` (nombre: `<PATRÓN>`).
+- **Fechas de cada mes:** `pd.date_range(..., freq="MS")` para el primer día y `pd.offsets.MonthEnd(0)` para el último (también en años bisiestos).
+- **Idempotencia:** antes de la petición se comprueba si el fichero ya existe (`os.path.exists` + `continue`). Volver a ejecutar el script solo descarga lo que falta.
+- **Control de errores:**
+  - Solo se guarda la respuesta si el código es `200`; si no, se avisa con el indicador, el mes y el código.
+  - `timeout=30` en la petición: sin él, una petición podría quedarse colgada indefinidamente.
+  - `try`/`except requests.exceptions.RequestException` solo alrededor de `requests.get`, con aviso + `continue`. Sin el `continue`, `response` conservaría la respuesta del mes anterior y se guardarían datos de otro mes con este nombre (*silent error* que la idempotencia haría permanente).
+- **Incidencia:** durante la descarga completa, un `ConnectTimeout` paró el script en `551` / `2024-12`. Al relanzarlo, la idempotencia hizo que continuara donde se había quedado. Después se añadieron el `timeout` y el `try`/`except`.
+- **Rate limiting:** pausa de 1 s entre peticiones.
+- **Resultado:** 240 ficheros (comprobado con `Get-ChildItem ... .Count`).
+- **Pendiente para la limpieza (*defense in depth*):** comprobar que las fechas de dentro de cada JSON corresponden al mes del nombre del fichero, y el recuento esperado de valores por mes según la granularidad.
+ 
 ### Decisiones
  
 - **Real frente a programada:** uso la generación real por coherencia con la demanda real.
 - **Solo peninsular:** descarto los indicadores SNP (islas) y los nacionales, para que encajen con la demanda peninsular.
 - **Fotovoltaica y térmica por separado:** se pueden sumar después, pero no separar. La térmica tiene almacenamiento, lo que importa para la duck curve.
+ 
 ### Limitaciones
  
 - La generación real se conoce **después** de la subasta de OMIE. Sirve para explicar precios (versión 1), pero en el modelo sería **data leakage** → en la versión 2 se usarán previsiones (demanda prevista y generación programada).
 - **Autoconsumo:** la 1295 lo incluye. Sin comprobar si la demanda 1293 también lo incluye; si no, el peso de la solar saldría inflado.
+ 
 ## Limitaciones y cómo se tratan
  
 - **REData no sirve datos horarios (comprobado el 24/11/2026):** `demanda/evolucion` y `generacion/estructura-generacion` devuelven error 400 ("Los datos solicitados no están disponibles") con `time_trunc=hour`, también con el filtro peninsular (`geo_ids=8741`). Con `time_trunc=day` funcionan. **Decisión:** usar ESIOS (token recibido el 25/11/2026) como fuente de demanda y generación horarias; REData queda para datos diarios y comprobaciones.
@@ -176,10 +207,12 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 - **Precio del gas diario (MIBGAS):** repetir el valor del día en sus 24 horas. No recoge variaciones dentro del día.
 - **Cambios de estructura de MIBGAS entre años (*schema drift*):** se tratan en la limpieza con un renombrado de columnas por año a un nombre común; la descarga guarda los ficheros tal cual.
 - **Mecanismo ibérico de tope al gas (mediados de 2022 – finales de 2023):** altera la relación entre el precio del gas y el de la luz en ese periodo; se tendrá en cuenta al interpretar los resultados.
+ 
 ## Pendiente
  
 - Licencias y condiciones de uso de cada fuente (citarlas en el README).
 - OMIE y MIBGAS: comprobar en la primera descarga si cada marca de tiempo indica el inicio o el final del periodo, y en qué zona horaria viene (en ESIOS ya está resuelto: inicio del intervalo, hora de Madrid por defecto).
 - MIBGAS: comprobar que el `GDAES_D+1` (ES, PVB) tiene precio para **todos** los días de entrega de 2022-2025 (fines de semana, festivos, días sin operaciones).
 - MIBGAS, validación cruzada: en 2024-2025, comparar el `GDAES_D+1` con `MIBGAS PVB Average Price Index Day-Ahead`; deberían ser muy parecidos.
+- ESIOS: comprobar si la demanda 1293 incluye el autoconsumo (afecta al peso de la solar).
  
