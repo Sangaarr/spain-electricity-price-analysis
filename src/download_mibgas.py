@@ -3,7 +3,7 @@ import os
 import time 
 
 
-for year in range(2022, 2026):
+for year in range(2021, 2026):
     filename = f"MIBGAS_Data_{year}.xlsx"
     path = f"data/raw/{filename}"
     
