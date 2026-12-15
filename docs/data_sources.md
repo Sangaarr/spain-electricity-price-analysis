@@ -191,7 +191,7 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 
 - **Tamaño de cada petición (*chunk size*):** 288 valores al día × 365 ≈ 105.000 valores por indicador y año (~2,1 millones en total). Pedir un año entero por petición la haría lenta y expuesta a un *timeout* (y si falla, se pierde todo); pedir un día por petición supondría miles de peticiones (*rate limiting*). **Decisión: una petición por indicador y mes** → 5 indicadores × 48 meses = 240 peticiones.
 - **Datos en bruto:** se descargan los valores tal cual (cada 5 o 10 minutos), sin pedir a ESIOS la agregación horaria. La agregación se hace en la limpieza, con la media, para controlar cómo se calcula.
-- **Un fichero JSON por indicador y mes** en `data/raw/` (nombre: `<PATRÓN>`).
+- **Un fichero JSON por indicador y mes** en `data/raw/` (nombre: `esios_551_2022-01.json`).
 - **Fechas de cada mes:** `pd.date_range(..., freq="MS")` para el primer día y `pd.offsets.MonthEnd(0)` para el último (también en años bisiestos).
 - **Idempotencia:** antes de la petición se comprueba si el fichero ya existe (`os.path.exists` + `continue`). Volver a ejecutar el script solo descarga lo que falta.
 - **Control de errores:**
