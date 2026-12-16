@@ -2,7 +2,7 @@
 
 Evaluación de las fuentes con el criterio **ROCCC** del certificado Google Data Analytics (Reliable, Original, Comprehensive, Current, Cited).
 
-_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026; trampas de la descarga de OMIE añadidas el 01/12/2026; descarga de MIBGAS y decisión sobre el precio del gas actualizadas el 02/12/2026; granularidad histórica de ESIOS añadida el 03/12/2026; descarga de ESIOS documentada el 04/12/2026; descarga de 2021 y limpieza de MIBGAS documentadas el 15/12/2026; ficheros vacíos y exclusión del indicador 552 de ESIOS documentados el 16/12/2026)_
+_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026; trampas de la descarga de OMIE añadidas el 01/12/2026; descarga de MIBGAS y decisión sobre el precio del gas actualizadas el 02/12/2026; granularidad histórica de ESIOS añadida el 03/12/2026; descarga de ESIOS documentada el 04/12/2026; descarga de 2021 y limpieza de MIBGAS documentadas el 15/12/2026; ficheros vacíos y exclusión del indicador 552 de ESIOS y limpieza de ESIOS documentados el 16/12/2026)_
 
 ## Fuentes
 
@@ -53,7 +53,7 @@ El precio de mercado que también publica REData se usará como **fuente secunda
 |---|---|---|
 | Reliable | Parcial | Los datos recientes son provisionales (se ve en `values_updated_at`) y se consolidan después. |
 | Original | Sí | Es el sistema de información del operador del sistema (REE), que mide la demanda y la generación. |
-| Comprehensive | Sí | Datos cada 5 minutos (cada 10 minutos en los datos antiguos, ver "Granularidad"), peninsulares, por tecnología. Descargados los 48 meses de 2022-2025 para los 5 indicadores. Los 4 indicadores del análisis están completos; el 552 (solo de validación) viene **vacío en 35 de 48 meses** y se excluye (ver "Limpieza"). Falta comprobar que no hay huecos dentro de cada mes. |
+| Comprehensive | Sí | Datos cada 5 minutos (cada 10 minutos en los datos antiguos, ver "Granularidad"), peninsulares, por tecnología. Descargados los 48 meses de 2022-2025 para los 5 indicadores. Los 4 indicadores del análisis están completos; el 552 (solo de validación) viene **vacío en 35 de 48 meses** y se excluye (ver "Limpieza"). Validado hora a hora: ninguna hora falta ni tiene huecos (ver "Limpieza"). |
 | Current | Sí | Publica los datos casi en tiempo real. |
 | Cited | Sí | Es la plataforma oficial de REE; fuente de referencia del sector. |
 
@@ -183,7 +183,7 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 - **Granularidad:** 5 minutos según la ficha actual → 288 valores en un día normal (en los cambios de hora, previsiblemente 276 y 300: pendiente de comprobar).
   - ⚠️ **La granularidad cambia con el tiempo (comprobado el 03/12/2026, `src/download_esios.py`):** la 1293 de enero de 2022 trae **4.464 valores** (144 al día), **uno cada 10 minutos** (00:00, 00:10, 00:20...), no cada 5 como dice la ficha. La ficha (*metadata*) describe la serie actual, no su historia. Se detectó porque la predicción (31 × 288 = 8.928) no coincidía con el resultado.
   - **Consecuencias:** la descarga guarda los datos tal cual (raw). En la limpieza, la media horaria sigue siendo correcta (6 o 12 valores por hora); con la suma, las horas antiguas saldrían a la mitad (*silent error*). La validación del recuento esperado por día debe tener en cuenta la granularidad de cada periodo.
-  - **Pendiente:** averiguar cuándo cambia de 10 a 5 minutos y si los indicadores de generación (551, 1295, 1294) siguen el mismo patrón. Los cuatro tienen el mismo total de filas (400.200), lo que apunta a la misma fecha de cambio.
+  - **Fecha del cambio (comprobada el 16/12/2026):** la última hora a 10 minutos es el **23/05/2022 a las 18:00 UTC** (20:00 en Madrid, horario de verano); desde las 19:00 UTC, todo viene cada 5 minutos. Es la misma hora en los **cuatro** indicadores (1293, 551, 1295, 1294), y las horas a 10 minutos forman un solo bloque continuo (ver "Limpieza").
 - **Marca de tiempo:** indica el **inicio** del intervalo (el primer valor del día es 00:00 y el último, 23:55).
 - **Zona horaria:** si no se indica, ESIOS interpreta `start_date` y `end_date` como **hora de Madrid**. Cada valor trae `datetime` (local, con offset `+01:00` / `+02:00`) y `datetime_utc`. Indicar siempre la zona de forma explícita.
 
@@ -203,7 +203,7 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 - **Resultado:** 240 ficheros (comprobado con `Get-ChildItem ... .Count`).
 - **Pendiente para la limpieza (*defense in depth*):** comprobar que las fechas de dentro de cada JSON corresponden al mes del nombre del fichero, y el recuento esperado de valores por mes según la granularidad.
 
-### Limpieza (15-16/12/2026, en curso; `notebooks/07_clean_esios.ipynb`)
+### Limpieza (15-16/12/2026, `notebooks/07_clean_esios.ipynb`)
 
 - **Lectura:** cada JSON se abre con `open(..., encoding="utf-8")` + `json.load` (los valores están anidados en `["indicator"]["values"]`, así que `pd.read_json` no sirve).
 - **Marca de tiempo:** se usa solo `datetime_utc`. Llega como texto (JSON no tiene tipo fecha); la `Z` final hace que `pd.to_datetime` cree una columna **en UTC con zona horaria**, del mismo tipo que `hour_utc` de OMIE. La hora local se descarta: es redundante, ambigua en el cambio de hora de octubre y se puede recuperar con `tz_convert`.
@@ -211,8 +211,20 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 - **Ficheros vacíos del indicador 552:** el primer bucle sobre los 240 ficheros falló (`KeyError: 'datetime_utc'`) en `esios_552_2022-01.json`, con la lista `values` **vacía**. Un bucle de diagnóstico mostró que **35 de los 48 ficheros de la 552 están vacíos** (73 %); los otros cuatro indicadores están completos.
 - **¿Fuente o descarga?** (16/12/2026): se repitió la petición de enero de 2022 a la API con los mismos parámetros que el script de descarga → **`200` y 0 valores**. El fichero vacío refleja la fuente; la descarga no falló. Un `200` no garantiza que haya contenido. Comprobado solo con ese mes.
 - **Decisión: excluir el indicador 552.** Solo se usaba para validar (1294 + 1295 ≈ 552) y le faltan casi tres cuartas partes de los meses. No afecta a las preguntas de negocio, que usan 1295 y 1294 por separado. Como alternativa, la generación solar se puede validar a nivel diario con REData. En el bucle de lectura se salta con una *guard clause* (`continue`).
-- **Resultado parcial:** tabla larga de **1.600.800 filas × 3 columnas** (`datetime_utc`, `value`, `indicator_id`), con **400.200 filas por indicador**. `geo_name` = `Península` en todas las filas → eliminada por redundante.
-- **Pendiente:** validación por indicador y mes (fecha del cambio de 10 a 5 minutos y posibles huecos: 400.200 no cuadra con un recuento simple), agregación a horas con la **media**, formato ancho (una columna por indicador) y `data/processed/esios_hourly.parquet`.
+- **Tabla larga:** **1.600.800 filas × 3 columnas** (`datetime_utc`, `value`, `indicator_id`), con **400.200 filas por indicador**. `geo_name` = `Península` en todas las filas → eliminada por redundante.
+- **Validación hora a hora** (en lugar de por mes: los ficheros son meses en hora de Madrid y los datos están en UTC, así que agrupar por mes en UTC desplazaría la primera hora de cada mes al mes anterior):
+  - `dt.floor("h")` → `hour_utc`; recuento de lecturas por indicador y hora.
+  - **140.256 grupos** = 35.064 horas (2022-2025 en UTC) × 4 indicadores → **no falta ninguna hora**.
+  - Solo aparecen recuentos de **6** (13.712 horas, datos cada 10 minutos) y **12** (126.544 horas, cada 5 minutos) → **ningún hueco ni duplicado dentro de ninguna hora**. Cuadre (*reconciliation*): 6 × 13.712 + 12 × 126.544 = 1.600.800 filas.
+  - El cambio de 10 a 5 minutos ocurre a mitad de un día (ver "Granularidad"), lo que explica que los 400.200 no cuadraran con un recuento por meses.
+- **Agregación a horas:** **media** de `value` por indicador y hora (la potencia media de una hora en MW equivale a los MWh de esa hora; con la suma, las horas a 10 minutos saldrían a la mitad).
+- **Formato ancho:** `unstack` → una columna por indicador, renombradas a `demand_mw` (1293), `wind_mw` (551), `solar_pv_mw` (1295) y `solar_thermal_mw` (1294). Las claves del renombrado son **números** (las columnas salen como enteros): con `"551"` entre comillas, `rename` las habría ignorado sin avisar (*silent error*). `hour_utc` pasa del index a columna, igual que en `omie_hourly`.
+- **Resultado:** `data/processed/esios_hourly.parquet`, **35.064 filas × 5 columnas** (`hour_utc` como `datetime64[us, UTC]` y las cuatro series en MW, `float64`). Primera hora: 31/12/2021 23:00 UTC (medianoche del 01/01/2022 en Madrid), igual que `omie_hourly`.
+- **Validaciones finales:** 0 nulos en las 5 columnas; *round-trip check* (se lee de vuelta el parquet y conserva la shape y los tipos); *sanity check* de rangos con `describe()`: demanda media de 26.697 MW (estimación previa: ~28.500), pico de demanda de ~39.800 MW, máximo de FV de ~22.800 MW y de eólica de ~20.700 MW, todos plausibles.
+- **Valores extremos investigados (no se borra nada):**
+  - **Apagón del 28/04/2025:** la demanda mínima (327 MW) cae el 28/04/2025 a las 11:00 UTC. La hora de las 10:00 UTC ya baja a 14.616 MW, porque la media mezcla los minutos anteriores al apagón (12:33 en Madrid) con los posteriores; después, la demanda se recupera poco a poco hasta las 19:00 UTC (13.453 MW). Eólica, FV y termosolar quedan **exactamente a 0** entre las 11:00 y las 18:00-19:00 UTC: puede ser la desconexión real de las plantas o una falta de medida registrada como 0, y con estos datos no se puede distinguir. **Decisión:** se conserva (es un dato real, no un error) y se trata como anomalía en el análisis (*sensitivity check* con y sin ese día). El precio de OMIE de ese día se fijó el día anterior, sin conocer el apagón, así que ese día distorsionaría las relaciones entre el precio, la demanda y las renovables.
+  - **Generación negativa pequeña** (mínimos: −126,6 MW en termosolar y −47 MW en FV): ESIOS mide la generación **neta**, y de noche las plantas consumen electricidad para sus servicios auxiliares (en las termosolares, por ejemplo, para mantener calientes las sales). Es plausible físicamente → se conserva, sin recortar a 0.
+  - **FV ~63 MW y termosolar 10 MW de noche** (01/01/2022): valores pequeños y positivos sin explicación confirmada (¿estimación del autoconsumo?, ¿*offset* de medida?). No afectan al análisis (≈0,3 % de la demanda); quedan como duda (ver "Pendiente").
 
 ### Decisiones
 
@@ -246,3 +258,5 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 - MIBGAS, validación cruzada: en 2024-2025, comparar el `GDAES_D+1` con `MIBGAS PVB Average Price Index Day-Ahead`; deberían ser muy parecidos.
 - ESIOS: comprobar si la demanda 1293 incluye el autoconsumo (afecta al peso de la solar).
 - ESIOS: validación diaria de la generación solar (1294 + 1295) contra REData, en sustitución del indicador 552.
+- ESIOS: por qué la FV y la termosolar tienen valores pequeños y positivos de noche (~63 MW y 10 MW el 01/01/2022).
+- ESIOS: comprobar los recuentos de los días de cambio de hora en hora de Madrid (276 y 300 valores a 5 minutos). La validación en UTC ya garantiza que no falta ninguna hora.
