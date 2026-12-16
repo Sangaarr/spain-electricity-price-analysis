@@ -2,7 +2,7 @@
 
 Evaluación de las fuentes con el criterio **ROCCC** del certificado Google Data Analytics (Reliable, Original, Comprehensive, Current, Cited).
 
-_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026; trampas de la descarga de OMIE añadidas el 01/12/2026; descarga de MIBGAS y decisión sobre el precio del gas actualizadas el 02/12/2026; granularidad histórica de ESIOS añadida el 03/12/2026; descarga de ESIOS documentada el 04/12/2026; descarga de 2021 y limpieza de MIBGAS documentadas el 15/12/2026)_
+_Fecha de evaluación: 24/11/2026 (ESIOS añadido el 01/12/2026; trampas de la descarga de OMIE añadidas el 01/12/2026; descarga de MIBGAS y decisión sobre el precio del gas actualizadas el 02/12/2026; granularidad histórica de ESIOS añadida el 03/12/2026; descarga de ESIOS documentada el 04/12/2026; descarga de 2021 y limpieza de MIBGAS documentadas el 15/12/2026; ficheros vacíos y exclusión del indicador 552 de ESIOS documentados el 16/12/2026)_
 
 ## Fuentes
 
@@ -53,7 +53,7 @@ El precio de mercado que también publica REData se usará como **fuente secunda
 |---|---|---|
 | Reliable | Parcial | Los datos recientes son provisionales (se ve en `values_updated_at`) y se consolidan después. |
 | Original | Sí | Es el sistema de información del operador del sistema (REE), que mide la demanda y la generación. |
-| Comprehensive | Sí | Datos cada 5 minutos (cada 10 minutos en los datos antiguos, ver "Granularidad"), peninsulares, por tecnología. Descargados los 48 meses de 2022-2025 para los 5 indicadores; falta comprobar en la limpieza que no hay huecos dentro de cada mes. |
+| Comprehensive | Sí | Datos cada 5 minutos (cada 10 minutos en los datos antiguos, ver "Granularidad"), peninsulares, por tecnología. Descargados los 48 meses de 2022-2025 para los 5 indicadores. Los 4 indicadores del análisis están completos; el 552 (solo de validación) viene **vacío en 35 de 48 meses** y se excluye (ver "Limpieza"). Falta comprobar que no hay huecos dentro de cada mes. |
 | Current | Sí | Publica los datos casi en tiempo real. |
 | Cited | Sí | Es la plataforma oficial de REE; fuente de referencia del sector. |
 
@@ -177,13 +177,13 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 | 551 | Generación real eólica |
 | 1295 | Generación real solar fotovoltaica (incluye autoconsumo) |
 | 1294 | Generación real solar térmica |
-| 552 | Generación real solar total (solo para validar: 1294 + 1295 ≈ 552) |
+| 552 | Generación real solar total (solo para validar: 1294 + 1295 ≈ 552). **Excluido en la limpieza** (ver "Limpieza") |
 
 - **Unidad:** MW (**potencia**, no energía). Para pasar a horario se hace la **media** de los valores de cada hora (12 con datos cada 5 minutos, 6 con datos cada 10), no la suma: la potencia media de una hora en MW equivale a los MWh de esa hora.
 - **Granularidad:** 5 minutos según la ficha actual → 288 valores en un día normal (en los cambios de hora, previsiblemente 276 y 300: pendiente de comprobar).
   - ⚠️ **La granularidad cambia con el tiempo (comprobado el 03/12/2026, `src/download_esios.py`):** la 1293 de enero de 2022 trae **4.464 valores** (144 al día), **uno cada 10 minutos** (00:00, 00:10, 00:20...), no cada 5 como dice la ficha. La ficha (*metadata*) describe la serie actual, no su historia. Se detectó porque la predicción (31 × 288 = 8.928) no coincidía con el resultado.
   - **Consecuencias:** la descarga guarda los datos tal cual (raw). En la limpieza, la media horaria sigue siendo correcta (6 o 12 valores por hora); con la suma, las horas antiguas saldrían a la mitad (*silent error*). La validación del recuento esperado por día debe tener en cuenta la granularidad de cada periodo.
-  - **Pendiente:** averiguar cuándo cambia de 10 a 5 minutos y si los indicadores de generación (551, 1295, 1294, 552) siguen el mismo patrón.
+  - **Pendiente:** averiguar cuándo cambia de 10 a 5 minutos y si los indicadores de generación (551, 1295, 1294) siguen el mismo patrón. Los cuatro tienen el mismo total de filas (400.200), lo que apunta a la misma fecha de cambio.
 - **Marca de tiempo:** indica el **inicio** del intervalo (el primer valor del día es 00:00 y el último, 23:55).
 - **Zona horaria:** si no se indica, ESIOS interpreta `start_date` y `end_date` como **hora de Madrid**. Cada valor trae `datetime` (local, con offset `+01:00` / `+02:00`) y `datetime_utc`. Indicar siempre la zona de forma explícita.
 
@@ -202,6 +202,17 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 - **Rate limiting:** pausa de 1 s entre peticiones.
 - **Resultado:** 240 ficheros (comprobado con `Get-ChildItem ... .Count`).
 - **Pendiente para la limpieza (*defense in depth*):** comprobar que las fechas de dentro de cada JSON corresponden al mes del nombre del fichero, y el recuento esperado de valores por mes según la granularidad.
+
+### Limpieza (15-16/12/2026, en curso; `notebooks/07_clean_esios.ipynb`)
+
+- **Lectura:** cada JSON se abre con `open(..., encoding="utf-8")` + `json.load` (los valores están anidados en `["indicator"]["values"]`, así que `pd.read_json` no sirve).
+- **Marca de tiempo:** se usa solo `datetime_utc`. Llega como texto (JSON no tiene tipo fecha); la `Z` final hace que `pd.to_datetime` cree una columna **en UTC con zona horaria**, del mismo tipo que `hour_utc` de OMIE. La hora local se descarta: es redundante, ambigua en el cambio de hora de octubre y se puede recuperar con `tz_convert`.
+- **Identificador:** columna `indicator_id`, sacada del propio JSON (`["indicator"]["id"]`) y no del nombre del fichero, para que la etiqueta viaje con los datos tras el `concat` y como comprobación extra de que cada fichero contiene lo que dice su nombre.
+- **Ficheros vacíos del indicador 552:** el primer bucle sobre los 240 ficheros falló (`KeyError: 'datetime_utc'`) en `esios_552_2022-01.json`, con la lista `values` **vacía**. Un bucle de diagnóstico mostró que **35 de los 48 ficheros de la 552 están vacíos** (73 %); los otros cuatro indicadores están completos.
+- **¿Fuente o descarga?** (16/12/2026): se repitió la petición de enero de 2022 a la API con los mismos parámetros que el script de descarga → **`200` y 0 valores**. El fichero vacío refleja la fuente; la descarga no falló. Un `200` no garantiza que haya contenido. Comprobado solo con ese mes.
+- **Decisión: excluir el indicador 552.** Solo se usaba para validar (1294 + 1295 ≈ 552) y le faltan casi tres cuartas partes de los meses. No afecta a las preguntas de negocio, que usan 1295 y 1294 por separado. Como alternativa, la generación solar se puede validar a nivel diario con REData. En el bucle de lectura se salta con una *guard clause* (`continue`).
+- **Resultado parcial:** tabla larga de **1.600.800 filas × 3 columnas** (`datetime_utc`, `value`, `indicator_id`), con **400.200 filas por indicador**. `geo_name` = `Península` en todas las filas → eliminada por redundante.
+- **Pendiente:** validación por indicador y mes (fecha del cambio de 10 a 5 minutos y posibles huecos: 400.200 no cuadra con un recuento simple), agregación a horas con la **media**, formato ancho (una columna por indicador) y `data/processed/esios_hourly.parquet`.
 
 ### Decisiones
 
@@ -223,13 +234,15 @@ Revisado el 26-27/11/2026 con los notebooks `02_explore_esios.ipynb` y `03_esios
 - **Precio del gas diario (MIBGAS):** repetir el valor del día en sus 24 horas. No recoge variaciones dentro del día.
 - **Cambios de estructura de MIBGAS entre años (*schema drift*):** se tratan en la limpieza con un renombrado de columnas a un nombre común; la descarga guarda los ficheros tal cual.
 - **Desfase entre negociación y entrega (MIBGAS):** se trata descargando también 2021 y filtrando por fecha de entrega (ver "Descarga" y "Limpieza" de MIBGAS).
+- **Indicador 552 de ESIOS sin datos en 35 de 48 meses:** se excluye; la validación de la generación solar se hará a nivel diario con REData (ver "Limpieza" de ESIOS).
 - **Mecanismo ibérico de tope al gas (mediados de 2022 – finales de 2023):** altera la relación entre el precio del gas y el de la luz en ese periodo; se tendrá en cuenta al interpretar los resultados.
 
 ## Pendiente
 
 - Licencias y condiciones de uso de cada fuente (citarlas en el README).
 - Zona horaria y marca de tiempo: **OMIE resuelto** (los periodos están en hora de Madrid: lo demuestran los días de 23 y 25 periodos, que no existirían en UTC; comprobado el 09/12/2026). **MIBGAS pendiente:** horario del gas day y cómo casar cada hora UTC con su `delivery_date` en el join.
-- ~~MIBGAS: comprobar que el `GDAES_D+1` (ES, PVB) tiene precio para todos los días de entrega de 2022-2025.~~ **Resuelto el 14/12/2026:** 1.461 días, sin nulos ni duplicados.
+- ~~MIBGAS: comprobar que el ~~`GDAES_D+1`~~ (ES, PVB) tiene precio para todos los días de entrega de 2022-2025.~~ **Resuelto el 14/12/2026:** 1.461 días, sin nulos ni duplicados.
 - MIBGAS: qué significa `Source = M` (hoja `Definitions`).
 - MIBGAS, validación cruzada: en 2024-2025, comparar el `GDAES_D+1` con `MIBGAS PVB Average Price Index Day-Ahead`; deberían ser muy parecidos.
 - ESIOS: comprobar si la demanda 1293 incluye el autoconsumo (afecta al peso de la solar).
+- ESIOS: validación diaria de la generación solar (1294 + 1295) contra REData, en sustitución del indicador 552.
